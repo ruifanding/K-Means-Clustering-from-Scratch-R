@@ -1,0 +1,493 @@
+---
+title: 'STAT 302 Fall 2025 - Final Project'
+author: ''
+date: ''
+output:
+  pdf_document: default
+  html_document:
+    number_sections: true
+  word_document: default
+---
+
+The assignment should be completed in an [R Markdown](https://rmarkdown.rstudio.com) document. Submit the assignment electronically on Gradescope by December 12, 2025, at 11:59 PM as a PDF file. No late submission will accepted.
+
+Each answer has to be based on `R` code that shows how the result was obtained. `R` code has to answer the question or solve the task.
+
+NOTE: \underline{Keep the following guidelines in mind:}:
+
+\begin{itemize}
+ \item Choose the most efficient code whenever possible.
+ \item Do not create functions unless needed.
+ \item Keep your code as short as possible.
+ \item Use only base `R`, unless the instructions explicitly request you to use a specific library.
+ \item Use chunk options to suppress unnecessary output or messages in your code. 
+ \item Ensure your code fits within the page and does not extend beyond the margins in the PDF.
+ \item Check the grading rubric for all the items which will be graded in this Assignment!
+\end{itemize}
+
+The total number of points of this assignment is 50 points.
+
+Good luck!
+
+\newpage
+
+# K means clustering
+
+In this project, you will implement an unsupervised learning technique called **k-means clustering**. This method is used to partition a dataset into $k$ distinct clusters based on the similarity of the data points. The goal of k-means is to minimize the variance within each cluster, so that points within the same cluster are as similar as possible.
+
+While there is a built-in function in base R that can perform k-means clustering, you are not allowed to use it in this project. Instead, you will manually implement the algorithm from scratch.
+
+The k-means algorithm works as follows:
+
+\begin{itemize}
+\item Choose $k$ initial centroids (typically randomly selected points from the dataset).
+\item Assign each data point to the closest centroid, forming KK clusters.
+\item Recompute the centroids of the clusters by calculating the mean of all points assigned to each cluster.
+\item Repeat the assignment and update steps until the centroids no longer change (or change very little), indicating convergence.
+\end{itemize}
+
+Your task is to replicate this process and implement the algorithm manually using base `R` functions, without relying on any built-in `R` functions (such as  the `knn()` function) and without relying on any specialized clustering libraries.
+
+
+Consider \underline{one of the following data set}:
+
+```{r, eval = FALSE}
+taylor_album_songs <- read.csv('https://raw.githubusercontent.com/rfordatascience/tidytuesday/master/data/2023/2023-10-17/taylor_album_songs.csv')
+songs_reduced <- taylor_album_songs[,c("track_number", "energy", "valence")]
+songs_reduced_final <- songs_reduced[rowSums(is.na(songs_reduced))==0,]
+```
+
+Or use the data set `Mall_Customers.csv` uploaded on Canvas in the folder named `final project`.
+
+```{r}
+mall_customers <- read.csv("Mall_Customers.csv")
+```
+
+In order to simplify your task, if you are working with the `mall_customers` data set, consider only the quantitative variables. 
+If you are working with the Taylor Swift songs, you will work on with energy and valence since track_number is a label rather than a meaningful variable.
+
+**My answer:**  
+Because the dataset has three quantitative variables: Age, Annual Income, and Spending Score, I decided to use all of them for the cluster.  
+```{r}
+mall <- mall_customers[, 3:5]
+colnames(mall) <- c("Age", "Income", "Score")
+```
+
+
+1. In order to start exploring the dataset, use base `R` or `ggplot` to create data visualizations (at least 2).
+
+**My answer for Question 1:**  
+**Visualization 1 by using base R:**  
+For the first plot, I use base R to draw a scatterplot to show how customers’ spending scores change with their annual income, so I can see whether higher income is related to higher spending.  
+```{r}
+plot(
+  mall$Income,
+  mall$Score,
+  pch = 19,
+  xlab = "Annual Income", 
+  ylab = "Spending Score",
+  main = "Relationship Between Annual Income and Spending Score"
+)
+```
+
+**Visualization 2 by using ggplot2:**  
+For the second plot, I use `ggplot()` function to draw a histogram of ages to show the age distribution of the customers and see which age ranges are most common in this mall.  
+```{r}
+library(ggplot2)
+ggplot(mall, aes(x = Age))+
+  geom_histogram(binwidth = 5,
+                 color = "purple",
+                 fill = "yellow")+
+  theme_bw()+
+  labs(title = "Histogram of Customers' Ages",
+       x = "Age",
+       y = "Count")
+```
+
+
+2. Randomly choose any three points from the dataset which will be your initial centroids. These will define the centers of the first initial three clusters. This means that you are defining $k=3$ clusters.
+
+**My answer for Question 2:**  
+For this question, I set $k=3$ and use `sample()` function to randomly choose three rows from the dataset as my starting centroids. These three points act as the initial centers of the clusters that the k-means algorithm will show in next steps.  
+```{r}
+set.seed(123)
+k <- 3
+n <- nrow(mall)
+random_points <- sample(1:n, k)
+centroids <- mall[random_points,]
+centroids
+```
+
+
+
+3. Measure the distance between all the points in the dataset and each of the three initial clusters. Assign the points to the nearest cluster. Do this in the most efficient way.
+
+**My answer for Question 3:**  
+In this Question, I first change the data and centroids to matrices, then compute the distance from every point to each centroid using the `for()` loop. For each value I choose the smallest distance with `apply(..., which.min)` function, which assigns every customer to its nearest cluster. Thus, I think it is the most efficient way to solve this problem.
+```{r}
+mall_matrix <- as.matrix(mall)
+initial_centroids <- as.matrix(centroids)
+distance <- matrix(0, n, k)
+for (i in 1:k){
+  diff <- mall_matrix - matrix(initial_centroids[i,], nrow = n,
+                               ncol = ncol(mall_matrix), byrow = TRUE)
+  distance[,i] <- rowSums(diff^2)
+}
+clusters <- apply(distance, 1, which.min)
+head(clusters)
+```
+
+
+4. After assigning all points to the closest centroid, recalculate the centroids. This is achieved by computing the mean of all the variables of the points assigned to each cluster. This will give you the new centroids. 
+
+**My answer for Question 4:**  
+For this question, I change the centroids to the new centroid by taking the mean of all points that were assigned to each cluster. For every cluster, which is cluster i, I collect its points and use new `apply(..., mean)` function by the columns to get the new center for Age, Income, and Score.
+```{r}
+centroids_new <- matrix(0, nrow = k, ncol = ncol(mall_matrix))
+colnames(centroids_new) <- colnames(mall_matrix)
+
+for (i in 1:k){
+  points <- matrix(mall_matrix[clusters == i,],
+                   ncol = ncol(mall_matrix))
+  colnames(points) <- colnames(mall_matrix)
+  centroids_new[i,] <- apply(points, 2, mean)
+}
+centroids_new
+```
+
+5. Repeat the process of assigning points to clusters and updating the centroids until the centroids no longer change.
+
+**My answer for Question 5:**  
+For this question, I continue to repeat the assignment and update the procedures until the centroids stop changing. Each iteration assigns every point to the nearest centroid again and then recompute the centroid of each cluster, and if the centroids is the same, the algorithm is completed and store in final metrix.
+```{r}
+max_iter <- 100
+for (iter in 1:max_iter){
+  for (i in 1:k){
+    diff <- mall_matrix - matrix(centroids_new[i,],
+                                 nrow = n,
+                                 ncol = ncol(mall_matrix),
+                                 byrow = TRUE)
+    distance[,i] <- rowSums(diff^2)
+  }
+  clusters_new <- apply(distance, 1, which.min)
+  centroids_updated <- matrix(0, nrow = k, ncol = ncol(mall_matrix))
+  for (i in 1:k){
+    points <- matrix(mall_matrix[clusters_new == i,],
+                     ncol = ncol(mall_matrix))
+    if (nrow(points) > 0){
+      centroids_updated[i,] <- apply(points, 2, mean)
+    } else{
+      centroids_updated[i,] <- centroids_new[i,]
+    }
+  }
+  if (sum(centroids_new == centroids_updated) == length(centroids_new)){
+    break
+  }
+  centroids_new <- centroids_updated
+}
+centroids_final <- centroids_new
+centroids_final
+```
+
+
+6. Calculate the Within-Cluster-Sum of Squared Errors (WSS) for different values of k (including the $k=3$). The WSS is given by:
+
+$$
+\text{WSS} = \sum_{k=1}^{K} \sum_{i=1}^{n_k} \left( \mathbf{x}_i^{(k)} - \boldsymbol{\mu}_k \right)^\top \left( \mathbf{x}_i^{(k)} - \boldsymbol{\mu}_k \right)
+$$
+
+where:
+
+\begin{itemize}
+\item $\mathbf{x}_i^{(k)} = (x_{i1}^{(k)}, x_{i2}^{(k)}, \dots, x_{id}^{(k)})$ is the $i$-th data point in cluster $k$, where $d$ is the number of dimensions (features).
+\item $\boldsymbol{\mu}_k = (\mu_{k1}, \mu_{k2}, \dots, \mu_{kd})$ is the centroid (mean) of cluster $k$, calculated as the average of the points in the cluster.
+\item The term $\left( \mathbf{x}_i^{(k)} - \boldsymbol{\mu}_k \right)^\top \left( \mathbf{x}_i^{(k)} - \boldsymbol{\mu}_k \right)$ represents the squared Euclidean distance between the point  $\mathbf{x}_i^{(k)}$ and its corresponding centroid $\boldsymbol{\mu}_k$.
+\end{itemize}
+
+**My answer for Question 6:**  
+For this question, I repeated the k-means steps for different k values from 1 to 10 and calculated the total WSS for each case. For every k value, I recompute the distances, update the centroids, and sum the the squared distances between each point and its cluster center. The `wss_values` is a vector to store the WSS for each k value, and I put the results into a data frame to make it easier to draw the plot in the next question and easier to look.
+```{r}
+set.seed(123)
+k_values  <- 1:10
+wss_values <- numeric(length(k_values))
+p <- ncol(mall_matrix)
+for (k in k_values) {
+  idx_k <- sample(1:n, k)
+  centroids_k <- matrix(mall_matrix[idx_k,], ncol = p)
+  for (iter in 1:max_iter) {
+    dist_k <- matrix(0, n, k)
+    for (j in 1:k) {
+      diff_k <- mall_matrix - matrix(centroids_k[j,],nrow = n,ncol = p,
+                                     byrow = TRUE)
+      dist_k[,j] <- rowSums(diff_k^2)
+    }
+    clusters_k <- apply(dist_k, 1, which.min)
+    new_centroids_k <- matrix(0, k, p)
+    for (j in 1:k) {
+      points_k <- matrix(mall_matrix[clusters_k == j,], ncol = p)
+      if (nrow(points_k) > 0) {
+        new_centroids_k[j,] <- colMeans(points_k)
+      } else {
+        new_centroids_k[j,] <- centroids_k[j,]
+      }
+    }
+    if (all(new_centroids_k == centroids_k)){
+      break
+    }
+    centroids_k <- new_centroids_k
+  }
+  wss_k <- 0
+  for (j in 1:k) {
+    points_k <- matrix(mall_matrix[clusters_k == j,], ncol = p)
+    diff_wss <- points_k - matrix(centroids_k[j,],nrow = nrow(points_k),
+                                  ncol = p,byrow = TRUE)
+    wss_k <- wss_k + sum(diff_wss^2)
+  }
+  wss_values[k] <- wss_k
+}
+wss <- data.frame(
+  k = k_values,
+  WSS = wss_values
+)
+wss
+```
+
+
+7. Using either base R or ggplot2, plot WSS-versus-k. Choose the k for which the rate of decrease of WSS sharply changes. In the plot, this is visible as an elbow.  
+
+**My answer for Question 7:**  
+In this question, I draw a plot to show the WSS values for different numbers of clusters. The idea is to look for the point where adding more clusters does not significantly reduce the WSS anymore. This point is considered the “elbow,” and it helps us choose a good value for k.
+```{r}
+plot(wss$k, wss$WSS,
+     pch = 19,
+     xlab = "Number of Clusters",
+     ylab = "Within-Cluster-Sum of Squared Errors (WSS)",
+     main = "Elbow Plot of WSS and Number of Clusters")
+lines(wss$k, wss$WSS, col = "blue")
+```
+
+
+8. Based on this clustering, add a variable called `cluster` to the data set. Use the variables in the data set (both the ones used for clustering and the ones not used for clustering) to visually describe the clusters. Explain what differences you observe.
+
+**My answer for Question 8:**  
+In this question, I choose $k=5$ for my final number of clusters and randomly choose 5 rows. Then I repeat the k-means steps: for each iteration I compute the distance from every customer to each centroid, assign them to the nearest one, and update the centroids by taking the mean of all points in each cluster. When the centroids is the same, I save the final cluster labels as a new vraiable `mall$cluster`. Finally, `head(mall$cluster`) just to check that the new variable is correctly added.
+
+```{r}
+set.seed(123)
+k_final <- 5
+random_points <- sample(1:n, k_final)
+final_centroids <- mall_matrix[random_points,]
+
+for (iter in 1:max_iter){
+  dist_final <- matrix(0, n, k_final)
+  for (i in 1:k_final){
+    diff <- mall_matrix - matrix(final_centroids[i,], nrow = n, 
+                                 ncol = ncol(mall_matrix), byrow = TRUE)
+    dist_final[,i] <- rowSums(diff^2)
+  }
+  final_clusters <- apply(dist_final, 1, which.min)
+  
+  new_centroid <- matrix(0, nrow = k_final, ncol = ncol(mall_matrix))
+  for (i in 1:k_final) {
+    points <- matrix(mall_matrix[final_clusters == i,], ncol = ncol(mall_matrix))
+    if (nrow(points) > 0) {
+      new_centroid[i,] <- apply(points, 2, mean)
+    } else {
+      new_centroid[i,] <- final_centroids[i,]
+    }
+  }
+  if (sum(final_centroids == new_centroid) == length(final_centroids)) {
+    break
+  }
+  final_centroids <- new_centroid
+}
+mall$cluster <- as.factor(final_clusters)
+head(mall$cluster)
+```
+
+**Visualization 1:**  
+For this graph, I draw a scatterplot of Income and Spending Score, and colored each point by its assigned cluster. This helps me see how customers with similar income and spending behaviors are grouped together. The clusters are also labeled in the legend so I can clearly compare the different groups.
+
+```{r}
+plot(mall$Income, mall$Score,
+     col = mall$cluster,
+     pch = 19,
+     xlab = "Annual Income",
+     ylab = "Spending Score",
+     main = "Customer Segments by Income and Spending Score (k = 5)")
+legend("topright",
+       legend = levels(mall$cluster),
+       col = 1:5,
+       pch = 19)
+```
+
+**Visualization 2:**  
+For this graph, I draw a boxplot compares the age distributions across the five clusters. It helps me see whether certain clusters have younger or older customers. For example, some clusters may have a wider age range, but others are more concentrated around a specific age group.
+```{r}
+boxplot(Age~cluster,
+        data = mall,
+        xlab = "Cluster ID",
+        ylab = "Age",
+        main = "Age Distribution by Cluster",
+        col = "yellow",
+        border = "purple")
+```
+
+Thus, we can find that: Cluster 1 has low income and low spending, Cluster 2 has medium income and medium spending, Cluster 3 has high income but low spending, and so on, and from the boxplot we see that Cluster 4 has the youngest customers while Cluster 2 has older customers on average.
+
+
+9. K-means clustering performs well in some situations and poorly in others. In general, it works best when data points form well-separated clusters and struggles when clusters are overlapping or absent. 
+
+\begin{itemize}
+\item[(i)] Simulate three datasets representing the following scenarios:
+* Clearly clustered data
+* Weakly clustered dat
+* Data with no meaningful clusters
+Use multivariate normals and simulate two variables for each dataset. Simulate the same number of observations as in the dataset you used for parts 1-8. Use a scatterplot to represent each dataset so that the clustering structure (or lack thereof) is visually clear.
+\item[(ii)] Apply k-means to each dataset and determine the best value of k for each scenario. How does k-means behave in each scenario?
+\item[(iii)] Because k-means starts with random initializations, repeat the algorithm using 10 different random seeds. For each pair of data points, compute the proportion of times they end up in the same cluster. How does this stability measure differ across the three scenarios?
+\end{itemize}
+
+**My answer for Question 9 (i):**  
+For this question, I made three datasets to show different clustering situations. The first dataset (`data_clear`) has three well-separated groups with small variance, so the clusters are very clear in the scatterplot. The second dataset (`data_weak`) still has three groups but with much larger standard deviation, so the clusters overlap more. The last dataset (`data_none`) is generated from one wide normal distribution, so there is no obvious cluster structure in the plot.
+```{r}
+set.seed(123)
+n_sim <- nrow(mall)
+n_per_cluster <- floor(n_sim / 3)
+c1 <- cbind(rnorm(n_per_cluster, mean = 0, sd = 0.5), 
+            rnorm(n_per_cluster, mean = 0, sd = 0.5))
+c2 <- cbind(rnorm(n_per_cluster, mean = 5, sd = 0.5), 
+            rnorm(n_per_cluster, mean = 5, sd = 0.5))
+c3 <- cbind(rnorm(n_sim - 2*n_per_cluster, mean = 0, sd = 0.5), 
+            rnorm(n_sim - 2*n_per_cluster, mean = 5, sd = 0.5))
+data_clear <- rbind(c1, c2, c3)
+plot(data_clear, pch = 19, main = "Clearly Clustered Data")
+w1 <- cbind(rnorm(n_per_cluster, mean = 0, sd = 1.5), 
+            rnorm(n_per_cluster, mean = 0, sd = 1.5))
+w2 <- cbind(rnorm(n_per_cluster, mean = 3, sd = 1.5), 
+            rnorm(n_per_cluster, mean = 3, sd = 1.5))
+w3 <- cbind(rnorm(n_sim - 2*n_per_cluster, mean = 0, sd = 1.5), 
+            rnorm(n_sim - 2*n_per_cluster, mean = 3, sd = 1.5))
+data_weak <- rbind(w1, w2, w3)
+plot(data_weak, pch = 19, main = "Weakly Clustered Data")
+data_none <- cbind(rnorm(n_sim, mean = 0, sd = 3), 
+                   rnorm(n_sim, mean = 0, sd = 3))
+plot(data_none, pch = 19, main = "Data with No Meaningful Clusters")
+```
+
+
+**My answer for Question 9 (ii):**  
+For this part, I use my own k-means code to compute the WSS for $k = 1,\dots,6$ on each of the three simulated datasets and then plot the WSS curves. On the clearly clustered data, the elbow is around $k = 3$, so k-means finds three nice groups. On the weakly clustered data the elbow is still roughly at $k = 3$ but much less sharp, and for the no-cluster data the curve looks almost like a straight line, which means k-means does not really have a clear best $k$ there.
+```{r}
+set.seed(123)
+calc_wss_for_sim <- function(x) {
+  x <- as.matrix(x)
+  n <- nrow(x)
+  wss_values <- numeric(6)
+  for (k in 1:6) {
+    random_points <- sample(1:n, k)
+    centroids <- matrix(x[random_points, ], nrow = k, ncol = 2)
+    for (iter in 1:20) {
+      distance <- matrix(0, n, k)
+      for (j in 1:k) {
+        diff <- x - matrix(centroids[j, ],nrow = n,ncol = 2,byrow = TRUE)
+        distance[, j] <- rowSums(diff^2)
+      }
+      clusters <- apply(distance, 1, which.min)
+      centroids_new <- matrix(0, k, 2)
+      for (j in 1:k) {
+        points <- matrix(x[clusters == j, ], ncol = 2)
+        if (nrow(points) > 0) {
+          centroids_new[j, ] <- colMeans(points)
+        } else {
+          centroids_new[j, ] <- centroids[j, ]
+        }
+      }
+      if (sum(centroids_new == centroids) == length(centroids)) {
+        break
+      }
+      centroids <- centroids_new
+    }
+    wss_k <- 0
+    for (j in 1:k) {
+      points <- matrix(x[clusters == j, ], ncol = 2)
+      if (nrow(points) > 0) {
+        diff2 <- points - matrix(centroids[j, ],nrow = nrow(points),ncol = 2,
+                                 byrow = TRUE)
+        wss_k <- wss_k + sum(diff2^2)
+      }
+    }
+    wss_values[k] <- wss_k
+  }
+  wss_values
+}
+wss_clear <- calc_wss_for_sim(data_clear)
+wss_weak  <- calc_wss_for_sim(data_weak)
+wss_none  <- calc_wss_for_sim(data_none)
+plot(1:6, wss_clear,xlab = "k",ylab = "WSS",main = "WSS for Clear Data")
+lines(1:6, wss_clear)
+plot(1:6, wss_weak,xlab = "k",ylab = "WSS",main = "WSS for Weak Data")
+lines(1:6, wss_weak)
+plot(1:6, wss_none,xlab = "k",ylab = "WSS",main = "WSS for No-Cluster Data")
+lines(1:6, wss_none)
+```
+
+**My answer for Question 9 (iii):**  
+Here I write a function that runs k-means 10 times with different random starts and counts how often each pair of points ends up in the same cluster, then turns this into one stability score. A higher score means the clustering is more stable across different seeds. In my results, the clear data has the highest stability, the weak data is in the middle, and the no-cluster data is the least stable because k-means keeps changing how it groups the points.
+```{r}
+set.seed(123)
+calculate_stability <- function(data, k = 3, num_seeds = 10) {
+  data_mat <- as.matrix(data)
+  n_pts <- nrow(data_mat)
+  co_occur <- matrix(0, n_pts, n_pts)
+  for (s in 1:num_seeds) {
+    rand_idx <- sample(1:n_pts, k)
+    centers <- matrix(data_mat[rand_idx, ], nrow = k, ncol = 2)
+    cls <- rep(0, n_pts)
+    for (it in 1:20) {
+      d <- matrix(0, n_pts, k)
+      for (j in 1:k) {
+        diff <- data_mat - matrix(centers[j, ],
+                                  nrow = n_pts,
+                                  ncol = 2,
+                                  byrow = TRUE)
+        d[, j] <- rowSums(diff^2)
+      }
+      cls <- apply(d, 1, which.min)
+      new_centers <- matrix(0, k, 2)
+      for (j in 1:k) {
+        pts <- matrix(data_mat[cls == j, ], ncol = 2)
+        if (nrow(pts) > 0) {
+          new_centers[j, ] <- colMeans(pts)
+        } else {
+          new_centers[j, ] <- centers[j, ]
+        }
+      }
+      if (sum(new_centers == centers) == length(centers)) {
+        break
+      }
+      centers <- new_centers
+    }
+    for (i in 1:n_pts) {
+      for (j in 1:n_pts) {
+        if (cls[i] == cls[j]) {
+          co_occur[i, j] <- co_occur[i, j] + 1
+        }
+      }
+    }
+  }
+  prop_mat <- co_occur / num_seeds
+  stability_score <- mean(abs(prop_mat - 0.5))
+  return(stability_score)
+}
+stab_clear <- calculate_stability(data_clear)
+stab_weak  <- calculate_stability(data_weak)
+stab_none  <- calculate_stability(data_none)
+c(Clear = stab_clear, Weak = stab_weak, None = stab_none)
+```
+
+**Explain:**  
+1. Clear clusters: For the clearly clustered data, the stability score is the largest among the three cases, which means most pairs of points either almost always stay in the same cluster or almost always stay in different clusters, so the result is very stable.  
+2. Weak clusters: For the weakly clustered data, the stability score is in the middle, so some points keep the same cluster across runs, but other points switch clusters more often, which shows the clustering is only moderately stable.
+3. No clusters: For the data with no meaningful clusters, the stability score is the smallest, meaning many pairs have proportions close to 0.5, so k-means is basically guessing the groups and the clustering is very unstable.
+
