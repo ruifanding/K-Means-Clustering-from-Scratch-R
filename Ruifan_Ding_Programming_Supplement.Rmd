@@ -1,0 +1,128 @@
+---
+output:
+  pdf_document:
+    latex_engine: pdflatex
+    highlight: tango
+    fig_crop: false
+fontsize: 10pt
+geometry: letterpaper,margin=0.60in
+header-includes:
+  - \AtBeginEnvironment{Highlighting}{\small}
+  - \setlength{\parskip}{3pt}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = TRUE,
+                      comment = "#>", fig.align = "center")
+```
+
+# K-means Clustering from Scratch in R
+
+Ruifan Ding | University of Washington | STAT 302 Final Project (Excerpt)
+
+I implemented K-means using base R to segment mall customers. The algorithm uses multiple random initializations to reduce sensitivity to local optima. I also examine clustering stability using simulated datasets with different degrees of cluster separation.
+
+The full project and source code are available at: https://github.com/ruifanding/K-Means-Clustering-from-Scratch-R
+
+## 1. Algorithm implementation
+
+```{r kmeans}
+my_kmeans <- function(x, k, max_iter = 100, nstart = 1,
+                      initial_centroids = NULL, tol = 1e-8) {
+  x <- as.matrix(x)
+  n <- nrow(x)
+  p <- ncol(x)
+  best_wss <- Inf
+  best_result <- NULL
+  for (s in 1:nstart) {
+    if (s == 1 && !is.null(initial_centroids)) {
+      centroids <- as.matrix(initial_centroids)
+    } else {
+      centroids <- x[sample(1:n, k), , drop = FALSE]
+    }
+    distance <- matrix(0, n, k)
+    converged <- FALSE
+    for (iter in 1:max_iter) {
+      # Assign each point to its nearest centroid.
+      for (j in 1:k) {
+        diff <- x - matrix(centroids[j, ], n, p, byrow = TRUE)
+        distance[, j] <- rowSums(diff^2)
+      }
+      clusters <- apply(distance, 1, which.min)
+      centroids_new <- centroids
+      # Retain the previous center if a cluster is empty.
+      for (j in 1:k) {
+        points <- x[clusters == j, , drop = FALSE]
+        if (nrow(points) > 0) centroids_new[j, ] <- colMeans(points)
+      }
+      change <- max(abs(centroids_new - centroids))
+      centroids <- centroids_new
+      if (change < tol) {
+        converged <- TRUE
+        break
+      }
+    }
+    for (j in 1:k) {
+      diff <- x - matrix(centroids[j, ], n, p, byrow = TRUE)
+      distance[, j] <- rowSums(diff^2)
+    }
+    clusters <- apply(distance, 1, which.min)
+    wss_k <- sum((x - centroids[clusters, , drop = FALSE])^2)
+    # Keep the run with the smallest within-cluster sum of squares.
+    if (wss_k < best_wss) {
+      best_wss <- wss_k
+      best_result <- list(clusters = clusters, centroids = centroids,
+                          wss = wss_k, iterations = iter,
+                          converged = converged)
+    }
+  }
+  return(best_result)
+}
+```
+
+\newpage
+
+## 2. Customer segmentation and stability analysis
+
+```{r application, fig.width=5.7, fig.height=2.0, out.width='88%'}
+mall_customers <- read.csv("Mall_Customers.csv")
+mall <- mall_customers[, 3:5]
+colnames(mall) <- c("Age", "Income", "Score")
+set.seed(123)
+result <- my_kmeans(mall, k = 5, nstart = 20)
+mall$cluster <- as.factor(result$clusters)
+cat("WSS:", round(result$wss, 2), "\n")
+par(mar = c(3.5, 3.8, 1.1, 0.7), mgp = c(2.2, 0.7, 0))
+plot(mall$Income, mall$Score, col = mall$cluster, pch = 19,
+     xlab = "Annual Income", ylab = "Spending Score", cex = 0.65)
+points(result$centroids[, 2:3], pch = 4, cex = 1.5, lwd = 2)
+```
+
+Clusters use age, income and spending score; the plot shows two dimensions. Crosses mark centroids.
+
+```{r stability}
+calculate_stability <- function(data, k = 3, num_seeds = 10) {
+  n_pts <- nrow(data)
+  co_occur <- matrix(0, n_pts, n_pts)
+  for (s in 1:num_seeds) {
+    set.seed(s)
+    cls <- my_kmeans(data, k)$clusters
+    # Compare co-membership rather than arbitrary cluster labels.
+    co_occur <- co_occur + outer(cls, cls, "==")
+  }
+  prop_mat <- co_occur / num_seeds
+  mean(abs(prop_mat[upper.tri(prop_mat)] - 0.5))
+}
+set.seed(123)
+n_sim <- nrow(mall)
+group <- rep(1:3, c(rep(floor(n_sim / 3), 2), n_sim - 2 * floor(n_sim / 3)))
+data_clear <- cbind(rnorm(n_sim, c(0, 5, 0)[group], 0.5),
+                    rnorm(n_sim, c(0, 5, 5)[group], 0.5))
+data_weak <- cbind(rnorm(n_sim, c(0, 3, 0)[group], 1.5),
+                   rnorm(n_sim, c(0, 3, 3)[group], 1.5))
+data_none <- cbind(rnorm(n_sim, 0, 3), rnorm(n_sim, 0, 3))
+scores <- c(Clear = calculate_stability(data_clear),
+            Weak = calculate_stability(data_weak),
+            None = calculate_stability(data_none))
+round(scores, 3) # Higher scores represent greater clustering stability.
+```
